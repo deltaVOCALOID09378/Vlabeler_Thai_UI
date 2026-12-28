@@ -56,7 +56,11 @@ class ColorPalette(definition: ColorPaletteDefinition) {
      * @param intensity the intensity of the color. Should be in the range [0, 1]
      */
     fun get(intensity: Float): Color {
-        val index = (intensity * (colors.size - 1)).roundToInt()
+        if (colors.isEmpty()) return Color.Transparent
+        if (intensity.isNaN()) return colors.first()
+        val index = (intensity.coerceIn(0f, 1f) * (colors.size - 1))
+            .roundToInt()
+            .coerceIn(0, colors.lastIndex)
         return colors[index]
     }
 

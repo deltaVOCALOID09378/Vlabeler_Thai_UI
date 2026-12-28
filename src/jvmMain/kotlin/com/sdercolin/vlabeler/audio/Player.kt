@@ -95,6 +95,13 @@ class Player(
                         }
                         AudioSystem.getSourceDataLine(format)
                     }
+                    this@Player.line?.run {
+                        runCatching {
+                            stop()
+                            flush()
+                            close()
+                        }
+                    }
                     this@Player.line = line
                     line.open()
                 }.onFailure {
@@ -155,10 +162,11 @@ class Player(
         line.start()
         writingJob = coroutineScope.launch(Dispatchers.IO) {
             runCatching {
-                val offset = startFrame * format.frameSize
+                val offset = (startFrame * format.frameSize).coerceIn(0, data.size)
                 val length = endFrame?.let { (it - startFrame) * format.frameSize }
-                    ?.coerceAtMost(data.size - offset)
+                    ?.coerceIn(0, data.size - offset)
                     ?: (data.size - offset)
+                if (length <= 0) return@runCatching
                 var first = true
                 while (state.isPlaying || (backgroundPlay && first)) {
                     line.write(data, offset, length)
@@ -309,37 +317,59 @@ class Player(
     fun handleRequest(request: AudioPlaybackRequest) {
         when (request) {
             is AudioPlaybackRequest.PlayFile -> coroutineScope.launch(Dispatchers.IO) {
-                if (state.isPlaying) {
-                    stop()
-                }
-                Log.info("Player.load(\"${request.path}\")")
-                val file = request.path.toFile()
-                val stream = AudioSystem.getAudioInputStream(file)
-                val format = stream.format.normalize(maxSampleRate)
-                val data = AudioSystem.getAudioInputStream(format, stream).use {
-                    val bytes = it.readAllBytes()
-                    Log.info("Player.load: read ${bytes.size} bytes")
-                    bytes
-                }
-                val line = AudioSystem.getSourceDataLine(format)
-                stream.close()
-                this@Player.extraLine = line
-                line.open()
-                line.start()
-                listener.onStartPlaying()
-                writingJob = coroutineScope.launch(Dispatchers.IO) {
-                    val offset = (toFrame(request.offset.toFloat(), format.sampleRate) * format.frameSize).toInt()
-                    val length = request.duration?.let { toFrame(it.toFloat(), format.sampleRate) * format.frameSize }
-                        ?.toInt()
-                        ?.coerceAtMost(data.size)
-                        ?: data.size
-                    line.write(data, offset, length)
-                    line.drain()
-                    line.flush()
-                }
-                writingJob?.join()
-                if (state.isPlaying) {
-                    stop()
+                runCatching {
+                    if (state.isPlaying) {
+                        stop()
+                    }
+                    Log.info("Player.load(\"${request.path}\")")
+                    val file = request.path.toFile()
+                    val (format, data, line) = AudioSystem.getAudioInputStream(file).use { stream ->
+                        val normalizedFormat = stream.format.normalize(maxSampleRate)
+                        val bytes = AudioSystem.getAudioInputStream(normalizedFormat, stream).use {
+                            val read = it.readAllBytes()
+                            Log.info("Player.load: read ${read.size} bytes")
+                            read
+                        }
+                        Triple(normalizedFormat, bytes, AudioSystem.getSourceDataLine(normalizedFormat))
+                    }
+                    this@Player.extraLine?.run { runCatching { stop(); flush(); close() } }
+                    this@Player.extraLine = line
+                    try {
+                        line.open()
+                        line.start()
+                        listener.onStartPlaying()
+                        writingJob = coroutineScope.launch(Dispatchers.IO) {
+                            val offset = (toFrame(request.offset.toFloat(), format.sampleRate) * format.frameSize)
+                                .toInt()
+                                .coerceIn(0, data.size)
+                            val length = request.duration
+                                ?.let { (toFrame(it.toFloat(), format.sampleRate) * format.frameSize).toInt() }
+                                ?.coerceIn(0, data.size - offset)
+                                ?: (data.size - offset)
+                            if (length > 0) {
+                                line.write(data, offset, length)
+                                line.drain()
+                                line.flush()
+                            }
+                        }
+                        writingJob?.join()
+                        if (state.isPlaying) {
+                            stop()
+                        }
+                    } finally {
+                        runCatching {
+                            line.stop()
+                            line.flush()
+                            line.close()
+                        }
+                        if (this@Player.extraLine === line) {
+                            this@Player.extraLine = null
+                        }
+                    }
+                }.onFailure {
+                    if (it !is CancellationException) {
+                        Log.error(it)
+                    }
                 }
             }
         }

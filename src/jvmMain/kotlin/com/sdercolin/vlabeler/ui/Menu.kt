@@ -573,7 +573,11 @@ fun FrameWindowScope.Menu(
                 )
                 Item(
                     string(Strings.MenuHelpOpenLogDirectory),
-                    onClick = { Desktop.getDesktop().open(Log.LoggingPath.toFile()) },
+                    onClick = {
+                        val targetDir = Log.SessionLogsPath.toFile().takeIf { it.exists() }
+                            ?: Log.LoggingPath.toFile()
+                        Desktop.getDesktop().open(targetDir)
+                    },
                     shortcut = KeyAction.OpenLogDirectory.getKeyShortCut(),
                 )
                 if (appState != null) {

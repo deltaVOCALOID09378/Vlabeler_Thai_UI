@@ -83,7 +83,7 @@ object FontRepository {
             }
     private val fontFiles
         get() = fontDirectory.listFiles().orEmpty()
-            .filter { it.extension in SUPPORTED_FONT_EXTENSIONS }
+            .filter { it.extension.lowercase() in SUPPORTED_FONT_EXTENSIONS }
 
     private fun TrueTypeFont.parse(definition: FontFamilyDefinition.FontDefinition?): Pair<String, Font> {
         val familyName = naming.fontFamily
@@ -99,37 +99,45 @@ object FontRepository {
         )
     }
 
-    private fun parseFontFile(file: File, definition: FontFamilyDefinition.FontDefinition?): Pair<String, Font>? {
-        val results = mutableListOf<Pair<String, Font>>()
-        when (file.extension) {
-            "ttc" -> {
-                val ttc = TrueTypeCollection(file)
-                var index = 0
-                ttc.processAllFonts { font ->
-                    if (index > 0) {
-                        // we cannot load multiple fonts from a single ttc file for now
-                        return@processAllFonts
+    private fun parseFontFile(file: File, definition: FontFamilyDefinition.FontDefinition?): Pair<String, Font>? =
+        runCatching {
+            val results = mutableListOf<Pair<String, Font>>()
+            when (file.extension.lowercase()) {
+                "ttc" -> {
+                    TrueTypeCollection(file).use { ttc ->
+                        var index = 0
+                        ttc.processAllFonts { font ->
+                            if (index > 0) {
+                                // we cannot load multiple fonts from a single ttc file for now
+                                return@processAllFonts
+                            }
+                            results.add(font.parse(definition))
+                            index++
+                        }
                     }
-                    results.add(font.parse(definition))
-                    index++
+                }
+                "ttf" -> {
+                    val parser = TTFParser()
+                    parser.parse(file).use { font ->
+                        results.add(font.parse(definition))
+                    }
+                }
+                "otf" -> {
+                    val parser = OTFParser()
+                    parser.parse(file).use { font ->
+                        results.add(font.parse(definition))
+                    }
+                }
+                else -> {
+                    // ignore
                 }
             }
-            "ttf" -> {
-                val parser = TTFParser()
-                val font = parser.parse(file)
-                results.add(font.parse(definition))
-            }
-            "otf" -> {
-                val parser = OTFParser()
-                val font = parser.parse(file)
-                results.add(font.parse(definition))
-            }
-            else -> {
-                // ignore
-            }
+            results.firstOrNull()
+        }.getOrElse {
+            Log.error(it)
+            Log.error("Cannot parse font file ${file.absolutePath}.")
+            null
         }
-        return results.firstOrNull()
-    }
 
     private fun loadCustomFontFamilies(): List<Pair<String, FontFamily>> {
         val result = mutableListOf<Pair<String, FontFamily>>()

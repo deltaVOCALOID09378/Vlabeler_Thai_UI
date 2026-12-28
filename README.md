@@ -1,4 +1,6 @@
-# vLabeler
+# vLabeler (Thai UI Edition — v2.0.0)
+
+> **Thai Localization & Windows Build Pipeline:** Full 658-key Thai UI (`ภาษาไทย` selectable in `Settings -> Preferences -> View -> Language`), single-source version display in Window Title / Starter / About dialog, clean-first `Build_Publish.bat` (`Publish\`), and auto-versioning standard Windows Installer `Build_Installer.bat` (`Installer\`). See [About_Project.md](About_Project.md), [Handoff.md](Handoff.md), and [My_Mapping.md](My_Mapping.md).
 
 [![Discord](https://img.shields.io/discord/984044285584359444?style=for-the-badge&label=discord&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.gg/yrTqG2SrRd)
 

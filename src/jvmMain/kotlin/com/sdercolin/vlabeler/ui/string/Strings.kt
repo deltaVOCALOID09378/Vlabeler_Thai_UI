@@ -669,6 +669,7 @@ enum class Strings {
         ChineseSimplified -> zhHans()
         Japanese -> ja()
         Korean -> ko()
+        Thai -> th()
     } ?: en()
 }
 

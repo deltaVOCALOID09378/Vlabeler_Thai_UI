@@ -9,72 +9,82 @@ import kotlin.test.assertEquals
  */
 class FileUtilTest {
 
+    private val testRoot = File("tmp").absoluteFile
+
     @Test
     fun testFindUnusedFileNoExisting() {
-        val root = File("/tmp")
+        val root = testRoot
         val baseName = "base.kt"
         val unusedFilePath = root.findUnusedFile(baseName, setOf()).absolutePath
-        assertEquals("/tmp/base.kt", unusedFilePath)
+        assertEquals(root.resolve("base.kt").absolutePath, unusedFilePath)
     }
 
     @Test
     fun testFindUnusedFileExisting() {
-        val root = File("/tmp")
+        val root = testRoot
         val baseName = "base.kt"
-        val existingFilePath = "/tmp/base.kt"
+        val existingFilePath = root.resolve("base.kt").absolutePath
         val unusedFilePath = root.findUnusedFile(baseName, setOf(existingFilePath)).absolutePath
-        assertEquals("/tmp/base.1.kt", unusedFilePath)
+        assertEquals(root.resolve("base.1.kt").absolutePath, unusedFilePath)
     }
 
     @Test
     fun testFindUnusedFileExistingMultiple() {
-        val root = File("/tmp")
+        val root = testRoot
         val baseName = "base.kt"
-        val existingFilePaths = setOf("/tmp/base.kt", "/tmp/base.1.kt", "/tmp/base.2.kt")
+        val existingFilePaths = setOf(
+            root.resolve("base.kt").absolutePath,
+            root.resolve("base.1.kt").absolutePath,
+            root.resolve("base.2.kt").absolutePath,
+        )
         val unusedFilePath = root.findUnusedFile(baseName, existingFilePaths).absolutePath
-        assertEquals("/tmp/base.3.kt", unusedFilePath)
+        assertEquals(root.resolve("base.3.kt").absolutePath, unusedFilePath)
     }
 
     @Test
     fun testFindUnusedFileExistingMultipleWithGap() {
-        val root = File("/tmp")
+        val root = testRoot
         val baseName = "base.kt"
-        val existingFilePaths = setOf("/tmp/base.kt", "/tmp/base.1.kt", "/tmp/base.3.kt")
+        val existingFilePaths = setOf(
+            root.resolve("base.kt").absolutePath,
+            root.resolve("base.1.kt").absolutePath,
+            root.resolve("base.3.kt").absolutePath,
+        )
         val unusedFilePath = root.findUnusedFile(baseName, existingFilePaths).absolutePath
-        assertEquals("/tmp/base.2.kt", unusedFilePath)
+        assertEquals(root.resolve("base.2.kt").absolutePath, unusedFilePath)
     }
 
     @Test
     fun testContainsFileRecursivelyDirectChild() {
-        val parent = File("/src/jvmMain/kotlin/com/sdercolin/vlabeler/util")
-        val child = File("/src/jvmMain/kotlin/com/sdercolin/vlabeler/util/File.kt")
+        val parent = testRoot.resolve("src/jvmMain/kotlin/com/sdercolin/vlabeler/util")
+        val child = parent.resolve("File.kt")
         assertEquals(true, parent.containsFileRecursively(child))
     }
 
     @Test
     fun testContainsFileRecursivelyIndirectChild() {
-        val parent = File("/src/jvmMain/kotlin/com/sdercolin/")
-        val child = File("/src/jvmMain/kotlin/com/sdercolin/vlabeler/util/File.kt")
+        val parent = testRoot.resolve("src/jvmMain/kotlin/com/sdercolin")
+        val child = parent.resolve("vlabeler/util/File.kt")
         assertEquals(true, parent.containsFileRecursively(child))
     }
 
     @Test
     fun testContainsFileRecursivelyNotChild() {
-        val parent = File("/src/jvmMain/kotlin/com/sdercolin/vlabeler/ui")
-        val child = File("/src/jvmMain/kotlin/com/sdercolin/vlabeler/util/File.kt")
+        val parent = testRoot.resolve("src/jvmMain/kotlin/com/sdercolin/vlabeler/ui")
+        val child = testRoot.resolve("src/jvmMain/kotlin/com/sdercolin/vlabeler/util/File.kt")
         assertEquals(false, parent.containsFileRecursively(child))
     }
 
     @Test
     fun testContainsFileRecursivelyNotChild2() {
-        val parent = File("/src/jvmMain/kotlin/com/sdercolin/vlabeler/ui")
-        val child = File("/src/jvmMain/kotlin/com/sdercolin/")
+        val parent = testRoot.resolve("src/jvmMain/kotlin/com/sdercolin/vlabeler/ui")
+        val child = testRoot.resolve("src/jvmMain/kotlin/com/sdercolin")
         assertEquals(false, parent.containsFileRecursively(child))
     }
 
     @Test
     fun testContainsFileRecursivelyChildIsRelative() {
-        val parent = File("/src/jvmMain/kotlin/com/sdercolin/vlabeler/ui")
+        val parent = testRoot.resolve("src/jvmMain/kotlin/com/sdercolin/vlabeler/ui")
         val child = File("wav")
         assertEquals(false, parent.containsFileRecursively(child))
     }
@@ -82,7 +92,7 @@ class FileUtilTest {
     @Test
     fun testContainsFileRecursivelyParentIsRelative() {
         val parent = File("vlabeler")
-        val child = File("/src/jvmMain/kotlin/com/sdercolin/vlabeler/ui")
+        val child = testRoot.resolve("src/jvmMain/kotlin/com/sdercolin/vlabeler/ui")
         assertEquals(false, parent.containsFileRecursively(child))
     }
 }

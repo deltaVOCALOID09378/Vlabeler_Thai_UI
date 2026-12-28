@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sdercolin.vlabeler.env.appVersion
 import com.sdercolin.vlabeler.io.loadProject
 import com.sdercolin.vlabeler.model.LabelerConf
 import com.sdercolin.vlabeler.ui.AppState
@@ -63,11 +64,22 @@ fun BoxScope.Starter(
                 .size(800.dp, 450.dp)
                 .align(Alignment.Center),
         ) {
-            Text(
+            Row(
                 modifier = Modifier.padding(start = 10.dp),
-                text = string(Strings.AppName),
-                style = MaterialTheme.typography.h2,
-            )
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    text = string(Strings.AppName),
+                    style = MaterialTheme.typography.h2,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    modifier = Modifier.padding(bottom = 8.dp),
+                    text = "v$appVersion",
+                    style = MaterialTheme.typography.h6,
+                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+                )
+            }
             Spacer(Modifier.height(50.dp))
             Row {
                 Column(Modifier.weight(1f)) {

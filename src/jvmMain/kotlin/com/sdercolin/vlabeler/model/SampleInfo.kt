@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.sdercolin.vlabeler.audio.conversion.WaveConverter
 import com.sdercolin.vlabeler.env.Log
 import com.sdercolin.vlabeler.io.WAVE_LOADING_ALGORITHM_VERSION
-import com.sdercolin.vlabeler.io.getSampleValueFromFrame
+import com.sdercolin.vlabeler.io.getSampleValueFromBuffer
 import com.sdercolin.vlabeler.io.normalize
 import com.sdercolin.vlabeler.repository.ConvertedAudioRepository
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +16,6 @@ import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 import kotlin.math.absoluteValue
 import kotlin.math.ceil
-import kotlin.math.max
 import kotlin.math.pow
 
 /**
@@ -107,46 +106,46 @@ data class SampleInfo(
         suspend fun load(project: Project, moduleName: String, file: File, appConf: AppConf): Result<SampleInfo> =
             runCatching {
                 val convertedFile = createCachedWavFile(project, moduleName, file, appConf)
-                val stream = AudioSystem.getAudioInputStream(convertedFile ?: file)
                 val maxSampleRate = appConf.painter.amplitude.resampleDownToHz
-                if (stream.format.encoding !in arrayOf(
-                        AudioFormat.Encoding.PCM_SIGNED,
-                        AudioFormat.Encoding.PCM_FLOAT,
-                    )
-                ) {
-                    throw Exception("Unsupported audio encoding: ${stream.format.encoding}")
-                }
-                val format = stream.format.normalize(maxSampleRate)
-                Log.debug("Sample info loaded: $format")
+                val normalize = appConf.painter.amplitude.normalize
+                val (format, frameLength, normalizeRatio) = AudioSystem.getAudioInputStream(convertedFile ?: file)
+                    .use { stream ->
+                        if (stream.format.encoding !in arrayOf(
+                                AudioFormat.Encoding.PCM_SIGNED,
+                                AudioFormat.Encoding.PCM_FLOAT,
+                            )
+                        ) {
+                            throw Exception("Unsupported audio encoding: ${stream.format.encoding}")
+                        }
+                        val normalizedFormat = stream.format.normalize(maxSampleRate)
+                        Log.debug("Sample info loaded: $normalizedFormat")
+                        val frameLengthLong =
+                            stream.frameLength * normalizedFormat.sampleRate / stream.format.sampleRate
+                        if (frameLengthLong > Int.MAX_VALUE) {
+                            throw IllegalArgumentException(
+                                "Cannot load sample with frame length ($frameLengthLong) > ${Int.MAX_VALUE}",
+                            )
+                        }
+                        var ratio: Float? = null
+                        if (normalize) {
+                            AudioSystem.getAudioInputStream(normalizedFormat, stream).use { convertedStream ->
+                                val peakValue = loadPeakValue(convertedStream)
+                                val maxValue = 2.0.pow(normalizedFormat.sampleSizeInBits - 1).toFloat()
+                                if (peakValue > 0f) {
+                                    ratio = maxValue / peakValue
+                                }
+                            }
+                        }
+                        Triple(normalizedFormat, maxOf(1, frameLengthLong.toInt()), ratio)
+                    }
                 val channelNumber = format.channels
-                val frameLengthLong = stream.frameLength * format.sampleRate / stream.format.sampleRate
-                if (frameLengthLong > Int.MAX_VALUE) {
-                    throw IllegalArgumentException(
-                        "Cannot load sample with frame length ($frameLengthLong) > ${Int.MAX_VALUE}",
-                    )
-                }
-                val frameLength = frameLengthLong.toInt()
-                val channels = (0 until channelNumber).map { mutableListOf<Float>() }
-                val powerChannels = if (appConf.painter.power.mergeChannels) 1 else channels.size
+                val powerChannels = if (appConf.painter.power.mergeChannels) 1 else channelNumber
 
                 val maxChunkSize = appConf.painter.maxDataChunkSize
                 val sampleRate = format.sampleRate
                 val lengthInMillis = frameLength / sampleRate * 1000
-                val chunkCount = ceil(frameLength.toDouble() / maxChunkSize).toInt()
-                val chunkSize = frameLength / chunkCount
-
-                var normalizeRatio: Float? = null
-                val normalize = appConf.painter.amplitude.normalize
-                if (normalize) {
-                    val convertedStream = AudioSystem.getAudioInputStream(format, stream)
-                    val peakValue = loadPeakValue(convertedStream)
-                    val maxValue = 2.0.pow(format.sampleSizeInBits - 1).toFloat()
-                    if (peakValue > 0) {
-                        normalizeRatio = maxValue / peakValue
-                    }
-                    convertedStream.close()
-                }
-                stream.close()
+                val chunkCount = maxOf(1, ceil(frameLength.toDouble() / maxChunkSize).toInt())
+                val chunkSize = maxOf(1, frameLength / chunkCount)
 
                 val filePath = file.relativeTo(project.rootSampleDirectory).path.replace(File.separatorChar, '/')
                 val convertedFilePath = convertedFile?.relativeTo(project.rootSampleDirectory)
@@ -161,7 +160,7 @@ data class SampleInfo(
                     maxSampleRate = maxSampleRate,
                     normalize = normalize,
                     normalizeRatio = normalizeRatio,
-                    channels = channels.size,
+                    channels = channelNumber,
                     length = frameLength,
                     lengthMillis = lengthInMillis,
                     chunkSize = chunkSize,
@@ -181,18 +180,30 @@ data class SampleInfo(
                 val sampleByteSize = format.sampleSizeInBits / 8
                 val channelCount = format.channels
                 val frameSize = sampleByteSize * channelCount
+                if (frameSize <= 0) return@withContext 0f
                 val isBigEndian = format.isBigEndian
-                var pos = 0
-                val buffer = ByteArray(frameSize)
+                val framesPerBuffer = maxOf(1, 65536 / frameSize)
+                val buffer = ByteArray(framesPerBuffer * frameSize)
                 var maxAbsolute = 0f
                 while (true) {
-                    val readSize = stream.readNBytes(buffer, 0, frameSize)
-                    if (readSize == 0) break
-                    for (channelIndex in 0 until format.channels) {
-                        val sample = getSampleValueFromFrame(buffer, frameSize, channelIndex, channelCount, isBigEndian)
-                        maxAbsolute = max(maxAbsolute, sample.absoluteValue)
+                    val readSize = stream.read(buffer, 0, buffer.size)
+                    if (readSize <= 0) break
+                    val fullFrames = readSize / frameSize
+                    for (frameIdx in 0 until fullFrames) {
+                        val frameStart = frameIdx * frameSize
+                        for (channelIndex in 0 until channelCount) {
+                            val sample = getSampleValueFromBuffer(
+                                buffer = buffer,
+                                offset = frameStart + channelIndex * sampleByteSize,
+                                sampleByteSize = sampleByteSize,
+                                isBigEndian = isBigEndian,
+                            )
+                            val absSample = sample.absoluteValue
+                            if (absSample > maxAbsolute) {
+                                maxAbsolute = absSample
+                            }
+                        }
                     }
-                    pos += frameSize
                 }
                 maxAbsolute
             }

@@ -94,9 +94,13 @@ fun main(vararg args: String) = application {
     val onCloseRequest = {
         if (hasUncaughtError) {
             runCatching { appState?.exit(fromError = true) }
+            Log.closeSession()
             exitApplication()
         } else {
-            appState?.requestExit() ?: exitApplication()
+            appState?.requestExit() ?: run {
+                Log.closeSession()
+                exitApplication()
+            }
         }
     }
     val onKeyEvent: (KeyEvent) -> Boolean = {
@@ -109,7 +113,10 @@ fun main(vararg args: String) = application {
         }
     }
 
-    val windowTitle = appState?.project?.projectFile?.absolutePath ?: string(Strings.AppName)
+    val appTitleWithVersion = "${string(Strings.AppName)} v$appVersion"
+    val windowTitle = appState?.project?.projectFile?.absolutePath
+        ?.let { "$it - $appTitleWithVersion" }
+        ?: appTitleWithVersion
 
     CompositionLocalProvider(UseCustomFileDialog.provides(appConf.value.misc.useCustomFileDialog)) {
         Window(
@@ -239,7 +246,10 @@ private fun LaunchKeyboardEvent(
 private fun LaunchExit(appState: AppState, exit: () -> Unit) {
     val shouldExit = appState.shouldExit
     LaunchedEffect(shouldExit) {
-        if (shouldExit) exit()
+        if (shouldExit) {
+            Log.closeSession()
+            exit()
+        }
     }
 }
 

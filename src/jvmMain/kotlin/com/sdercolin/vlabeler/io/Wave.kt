@@ -42,43 +42,47 @@ suspend fun loadSampleChunk(
     chunkIndex: Int,
     chunkSize: Int,
 ): Result<SampleChunk> = withContext(Dispatchers.IO) {
-    val stream = with(AudioSystem.getAudioInputStream(sampleInfo.getFile(project))) {
-        val format = format.normalize(appConf.painter.amplitude.resampleDownToHz)
-        AudioSystem.getAudioInputStream(format, this)
-    }
     runCatching {
-        val offset = chunkIndex * chunkSize.toLong()
-        val sampleByteSize = stream.format.sampleSizeInBits / 8
-        val channelCount = sampleInfo.channels
-        val frameSize = sampleByteSize * channelCount
-        val isBigEndian = stream.format.isBigEndian
-        val channels = List(channelCount) { mutableListOf<Float>() }
-        val buffer = ByteArray(chunkSize * frameSize)
-        stream.skip(offset * frameSize)
-        Log.debug("Loading chunk $chunkIndex: offset=$offset")
-        val readSize = stream.readNBytes(buffer, 0, chunkSize * frameSize)
-        val readFrameCount = readSize / frameSize
-        for (frameIndex in 0 until readFrameCount) {
-            val frameStart = frameIndex * frameSize
-            val frameEnd = frameStart + frameSize
-            val frame = buffer.sliceArray(frameStart until frameEnd)
-            for (channelIndex in channels.indices) {
-                val sample = getSampleValueFromFrame(
-                    frame = frame,
-                    frameSize = frameSize,
-                    channelIndex = channelIndex,
-                    channelCount = channelCount,
-                    isBigEndian = isBigEndian,
-                )
-                val normalizedSample = if (sampleInfo.normalizeRatio != null) {
-                    sample * sampleInfo.normalizeRatio
-                } else {
-                    sample
+        val rawStream = AudioSystem.getAudioInputStream(sampleInfo.getFile(project))
+        val wave = rawStream.use { source ->
+            val format = source.format.normalize(appConf.painter.amplitude.resampleDownToHz)
+            AudioSystem.getAudioInputStream(format, source).use { stream ->
+                val offset = chunkIndex * chunkSize.toLong()
+                val sampleByteSize = stream.format.sampleSizeInBits / 8
+                val channelCount = sampleInfo.channels
+                val frameSize = sampleByteSize * channelCount
+                val isBigEndian = stream.format.isBigEndian
+                val buffer = ByteArray(chunkSize * frameSize)
+                var remainingSkip = offset * frameSize
+                while (remainingSkip > 0L) {
+                    val skipped = stream.skip(remainingSkip)
+                    if (skipped <= 0L) break
+                    remainingSkip -= skipped
                 }
-                channels[channelIndex].add(normalizedSample)
+                Log.debug("Loading chunk $chunkIndex: offset=$offset")
+                val readSize = stream.readNBytes(buffer, 0, chunkSize * frameSize)
+                val readFrameCount = readSize / frameSize
+                val channelArrays = Array(channelCount) { FloatArray(readFrameCount) }
+                val normalizeRatio = sampleInfo.normalizeRatio
+                for (frameIndex in 0 until readFrameCount) {
+                    val frameStart = frameIndex * frameSize
+                    for (channelIndex in 0 until channelCount) {
+                        val sample = getSampleValueFromBuffer(
+                            buffer = buffer,
+                            offset = frameStart + channelIndex * sampleByteSize,
+                            sampleByteSize = sampleByteSize,
+                            isBigEndian = isBigEndian,
+                        )
+                        channelArrays[channelIndex][frameIndex] = if (normalizeRatio != null) {
+                            sample * normalizeRatio
+                        } else {
+                            sample
+                        }
+                    }
+                }
+                Wave(channels = channelArrays.map { Wave.Channel(it) })
             }
         }
-        val wave = Wave(channels = channels.map { Wave.Channel(it.toFloatArray()) })
         val spectrogram = if (appConf.painter.spectrogram.enabled) {
             wave.toSpectrogram(appConf.painter.spectrogram, sampleInfo.sampleRate)
         } else null
@@ -103,10 +107,33 @@ suspend fun loadSampleChunk(
             Log.error("Error loading chunk $chunkIndex")
             Log.error(it)
         }
-        stream.close()
-    }.onSuccess {
-        stream.close()
     }
+}
+
+/**
+ * Decode a signed PCM sample value directly from [buffer] without intermediate allocations.
+ */
+fun getSampleValueFromBuffer(
+    buffer: ByteArray,
+    offset: Int,
+    sampleByteSize: Int,
+    isBigEndian: Boolean,
+): Float {
+    var value = 0
+    if (isBigEndian) {
+        for (i in 0 until sampleByteSize) {
+            val byte = buffer[offset + i].toInt()
+            val part = if (i == 0) byte else (byte and 0xFF)
+            value = value or (part shl (8 * (sampleByteSize - 1 - i)))
+        }
+    } else {
+        for (i in 0 until sampleByteSize) {
+            val byte = buffer[offset + i].toInt()
+            val part = if (i == sampleByteSize - 1) byte else (byte and 0xFF)
+            value = value or (part shl (8 * i))
+        }
+    }
+    return value.toFloat()
 }
 
 /**
@@ -127,16 +154,12 @@ fun getSampleValueFromFrame(
     isBigEndian: Boolean,
 ): Float {
     val sampleSize = frameSize / channelCount
-    val channelBytes = frame.slice(
-        channelIndex * sampleSize until (channelIndex + 1) * sampleSize,
-    ).let { if (isBigEndian) it.reversed() else it.toList() }
-
-    return channelBytes.mapIndexed { index, byte ->
-        val uByte = if (index == channelBytes.lastIndex) byte.toInt()
-        else (byte.toInt() and 0xFF)
-        uByte shl (8 * index)
-    }
-        .sum().toFloat()
+    return getSampleValueFromBuffer(
+        buffer = frame,
+        offset = channelIndex * sampleSize,
+        sampleByteSize = sampleSize,
+        isBigEndian = isBigEndian,
+    )
 }
 
 const val WAVE_LOADING_ALGORITHM_VERSION = 4

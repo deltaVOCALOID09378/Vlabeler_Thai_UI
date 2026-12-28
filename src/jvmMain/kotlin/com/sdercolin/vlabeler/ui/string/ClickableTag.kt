@@ -1,6 +1,11 @@
 package com.sdercolin.vlabeler.ui.string
 
 /**
+ * นิพจน์ปกติ (Regular Expression) ที่คอมไพล์ไว้ล่วงหน้าสำหรับค้นหาแท็กคลิกได้ เช่น `@tagName{Inner Text}`
+ */
+private val clickableTagPattern = Regex("""@(\w+)\{([^}]+)}""")
+
+/**
  * โครงสร้างข้อมูลสำหรับจัดเก็บแท็ก (Tag) ที่สามารถโต้ตอบได้
  * โดยจะจับคู่ชื่อแท็กเข้ากับคำสั่งการทำงาน (Action) ที่จะเกิดขึ้นเมื่อผู้ใช้คลิก
  *
@@ -34,39 +39,34 @@ class ClickableString(
  * @return ออบเจกต์ ClickableString ที่พร้อมสำหรับการนำไปแสดงผลบนหน้าจอผู้ใช้งาน (UI)
  */
 fun extractClickables(text: String, tags: List<ClickableTag>): ClickableString {
-    // กำหนดรูปแบบนิพจน์ปกติ (Regular Expression) เพื่อค้นหาข้อความที่ตรงตามเงื่อนไข 
-    // ตัวอย่างเช่น @tagName{Inner Text}
-    val pattern = Regex("""@(\w+)\{([^}]+)}""")
-    val result = pattern.findAll(text)
-    
-    // ดำเนินการแทนที่รูปแบบแท็กทั้งหมดด้วยข้อความที่อยู่ด้านในปีกกา 
+    if (tags.isEmpty() || !text.contains('@')) {
+        return ClickableString(text = text, clickables = emptyList())
+    }
+
+    val matches = clickableTagPattern.findAll(text).toList()
+    if (matches.isEmpty()) {
+        return ClickableString(text = text, clickables = emptyList())
+    }
+
+    val tagMap = tags.associateBy { it.tag }
+    val clickables = mutableListOf<Pair<String, () -> Unit>>()
+
+    // ดำเนินการแทนที่รูปแบบแท็กทั้งหมดด้วยข้อความที่อยู่ด้านในปีกกา
     // เพื่อนำไปประกอบเป็นข้อความธรรมดาที่สามารถอ่านได้ต่อเนื่อง
-    val restoredText = result.fold(text) { acc, matchResult ->
-        val tag = matchResult.groupValues[1] // ดึงชื่อแท็ก (tagName)
-        val clickable = tags.find { it.tag == tag }
-        
+    val restoredText = matches.fold(text) { acc, matchResult ->
+        val tag = matchResult.groupValues[1]
+        val clickable = tagMap[tag]
         if (clickable != null) {
-            // หากพบแท็กที่ตรงกัน ให้แทนที่โค้ดทั้งหมดด้วยข้อความด้านใน
-            acc.replace(matchResult.value, matchResult.groupValues[2])
+            val innerText = matchResult.groupValues[2]
+            clickables.add(innerText to clickable.onClick)
+            acc.replace(matchResult.value, innerText)
         } else {
-            // หากไม่พบแท็กที่ตรงกัน ให้คงข้อความเดิมไว้
             acc
         }
     }
-    
-    // ดำเนินการสร้างและส่งคืนออบเจกต์ ClickableString
+
     return ClickableString(
         text = restoredText,
-        clickables = result.mapNotNull { matchResult ->
-            val tag = matchResult.groupValues[1]
-            val clickable = tags.find { it.tag == tag }
-            
-            if (clickable != null) {
-                // ผูกข้อความด้านในเข้ากับฟังก์ชัน onClick ที่เตรียมไว้
-                matchResult.groupValues[2] to clickable.onClick
-            } else {
-                null // เพิกเฉยต่อแท็กที่ระบบไม่รู้จัก
-            }
-        }.toList(),
+        clickables = clickables,
     )
 }

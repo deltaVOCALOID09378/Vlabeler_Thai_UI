@@ -35,18 +35,31 @@ fun Wave.toPower(conf: AppConf.Power): Power {
     }
     // calculate power
     val power = merged.map { channel ->
-        val padding = (conf.windowSize - conf.unitSize) / 2
-        val wave = if (padding > 0) List(padding) { 0.0f } + channel.data.toList() else channel.data.toList()
-        wave.windowed(conf.windowSize, conf.unitSize, partialWindows = true)
-            .map {
-                // RMS
-                sqrt(it.sumOf { value -> (value * value).toDouble() } / it.size)
+        val raw = channel.data
+        val rawLen = raw.size
+        val windowSize = maxOf(1, conf.windowSize)
+        val unitSize = maxOf(1, conf.unitSize)
+        val padding = maxOf(0, (windowSize - unitSize) / 2)
+        val totalLen = rawLen + padding
+        if (totalLen == 0) return@map FloatArray(0)
+        val frameCount = (totalLen + unitSize - 1) / unitSize
+        val result = FloatArray(frameCount)
+        val invRef = 1.0 / ref
+        for (frameIndex in 0 until frameCount) {
+            val winStart = frameIndex * unitSize
+            val winEnd = minOf(winStart + windowSize, totalLen)
+            val count = winEnd - winStart
+            var sumSq = 0.0
+            val dataStart = maxOf(0, winStart - padding)
+            val dataEnd = minOf(rawLen, winEnd - padding)
+            for (i in dataStart until dataEnd) {
+                val value = raw[i].toDouble()
+                sumSq += value * value
             }
-            .map { rms ->
-                // dB
-                (20 * log10(maxOf(rms, 1.0) / ref)).toFloat()
-            }
-            .toFloatArray()
+            val rms = sqrt(sumSq / count)
+            result[frameIndex] = (20.0 * log10(maxOf(rms, 1.0) * invRef)).toFloat()
+        }
+        result
     }
     return Power(power)
 }

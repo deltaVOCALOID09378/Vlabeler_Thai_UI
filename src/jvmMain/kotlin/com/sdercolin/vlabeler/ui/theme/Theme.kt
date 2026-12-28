@@ -7,6 +7,7 @@ import androidx.compose.material.Typography
 import androidx.compose.material.darkColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -60,17 +61,22 @@ private val AppContextMenuRepresentation = DefaultContextMenuRepresentation(
 
 @Composable
 fun AppTheme(viewConf: AppConf.View? = null, content: @Composable () -> Unit) {
+    val accentColor = viewConf?.accentColor
+    val accentColorVariant = viewConf?.accentColorVariant
+    val fontFamilyName = viewConf?.fontFamilyName ?: AppConf.View.DEFAULT_FONT_FAMILY_NAME
+    val themeColors = remember(accentColor, accentColorVariant) {
+        colors.copy(
+            primary = accentColor?.toColorOrNull() ?: colors.primary,
+            primaryVariant = accentColorVariant?.toColorOrNull() ?: colors.primaryVariant,
+        )
+    }
+    val themeTypography = remember(fontFamilyName) {
+        getTypography(FontRepository.getFontFamily(fontFamilyName))
+    }
     CompositionLocalProvider(LocalLanguage provides (viewConf?.language ?: Language.default)) {
         MaterialTheme(
-            colors = colors.copy(
-                primary = viewConf?.accentColor?.toColorOrNull() ?: colors.primary,
-                primaryVariant = viewConf?.accentColorVariant?.toColorOrNull() ?: colors.primaryVariant,
-            ),
-            typography = getTypography(
-                FontRepository.getFontFamily(
-                    viewConf?.fontFamilyName ?: AppConf.View.DEFAULT_FONT_FAMILY_NAME,
-                ),
-            ),
+            colors = themeColors,
+            typography = themeTypography,
             content = {
                 CompositionLocalProvider(LocalContextMenuRepresentation provides AppContextMenuRepresentation) {
                     content()

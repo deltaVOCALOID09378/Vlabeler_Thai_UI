@@ -9,13 +9,13 @@ fun <T : ContextMenuAction<T>> WithContextMenu(
     consumer: ((T) -> Unit)?,
     content: @Composable () -> Unit,
 ) {
-    val items = if (consumer != null) {
+    val menuItems = if (consumer != null) {
         items().map { it.toContextMenuItem(consumer) }
     } else {
         emptyList()
     }
     ContextMenuArea(
-        items = { items },
+        items = { menuItems },
         content = content,
     )
 }

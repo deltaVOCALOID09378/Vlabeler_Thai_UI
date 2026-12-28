@@ -45,7 +45,7 @@ enum class Language(val code: String, private val displayName: String) : Text {
                 val codeLevels = value.code.split("-").scan("") { acc, s ->
                     if (acc.isEmpty()) s else "$acc-$s"
                 }.filter { it.isNotEmpty() }
-                
+
                 // ดำเนินการเปรียบเทียบรหัสภาษา โดยเริ่มจากรหัสเต็มก่อน เพื่อความแม่นยำสูงสุด
                 for (code in codeLevels.reversed()) {
                     if (languageTag.startsWith(code)) {

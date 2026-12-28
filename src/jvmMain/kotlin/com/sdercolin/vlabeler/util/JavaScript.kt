@@ -3,29 +3,31 @@ package com.sdercolin.vlabeler.util
 import com.sdercolin.vlabeler.env.Log
 import kotlinx.serialization.Serializable
 import org.graalvm.polyglot.Context
+import org.graalvm.polyglot.Engine
 import org.graalvm.polyglot.HostAccess
 import org.graalvm.polyglot.Source
 import org.graalvm.polyglot.Value
 import java.io.Closeable
 import java.io.File
 import java.io.OutputStream
+import java.nio.charset.StandardCharsets
 import java.time.Instant
 
 /**
  * A wrapper of JavaScript engine powered by GraalVM.
  */
 class JavaScript(
-    outputStream: OutputStream = CombinedLoggingOutputStream(),
+    private val outputStream: OutputStream = CombinedLoggingOutputStream(),
     currentWorkingDirectory: File? = null,
 ) : Closeable {
 
-    private val context = Context.newBuilder()
+    private val context = Context.newBuilder("js")
+        .engine(sharedEngine)
         .allowHostAccess(HostAccess.ALL)
         .allowHostClassLookup { true }
         .out(outputStream)
         .allowIO(true)
         .currentWorkingDirectory(currentWorkingDirectory?.toPath() ?: HomeDir.toPath())
-        .option("engine.WarnInterpreterOnly", "false")
         .build()
 
     private val bindings get() = context.getBindings("js")
@@ -145,24 +147,57 @@ class JavaScript(
     }
 
     override fun close() {
-        context.close()
+        runCatching { context.close() }
+        if (outputStream is CombinedLoggingOutputStream) {
+            runCatching { outputStream.close() }
+        }
+    }
+
+    companion object {
+        private val sharedEngine: Engine by lazy {
+            Engine.newBuilder()
+                .option("engine.WarnInterpreterOnly", "false")
+                .build()
+        }
     }
 }
 
 class CombinedLoggingOutputStream : OutputStream() {
 
     private val info = Log.getInfoOutputStream()
+    private val lineBuffer = StringBuilder()
     private var atNewLine = true
 
     override fun write(b: Int) {
         if (atNewLine) {
             val timeTag = "[${Instant.now()}] "
-            val buf = timeTag.toByteArray()
+            val buf = timeTag.toByteArray(StandardCharsets.UTF_8)
             System.out.write(buf)
             info.write(buf)
         }
         System.out.write(b)
         info.write(b)
-        atNewLine = b == '\n'.code
+        if (b == '\n'.code) {
+            val line = lineBuffer.toString().trimEnd('\r')
+            lineBuffer.setLength(0)
+            if (line.isNotEmpty()) {
+                Log.recordExternalOutput("JS", line)
+            }
+            atNewLine = true
+        } else {
+            lineBuffer.append(b.toChar())
+            atNewLine = false
+        }
+    }
+
+    override fun close() {
+        if (lineBuffer.isNotEmpty()) {
+            Log.recordExternalOutput("JS", lineBuffer.toString().trimEnd('\r'))
+            lineBuffer.setLength(0)
+        }
+        runCatching {
+            info.flush()
+            info.close()
+        }
     }
 }

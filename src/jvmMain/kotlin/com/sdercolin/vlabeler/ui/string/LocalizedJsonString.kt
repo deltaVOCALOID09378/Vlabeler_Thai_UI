@@ -22,8 +22,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * โดยระบบรองรับการรับค่าข้อมูล 2 รูปแบบ ดังต่อไปนี้:
  * 1. ข้อมูลรูปแบบข้อความเดี่ยว (String) ซึ่งระบบจะนำไปผูกเข้ากับภาษาเริ่มต้น [Language.default] โดยอัตโนมัติ
  * 2. ข้อมูลรูปแบบชุดพจนานุกรม (Map) ที่ใช้จับคู่รหัสภาษากับข้อความ (ตัวอย่างเช่น {"en": "Hello", "th": "สวัสดี"})
- * ระบบจะดึงข้อความมาใช้งานเมื่อรหัสภาษาที่กำลังเปิดใช้ ตรงกับรหัสที่ขึ้นต้นในระบบ (ตัวอย่างเช่น หากระบบปัจจุบันใช้รหัส "en-US" 
- * ระบบจะดึงข้อความจากคีย์ "en" มาใช้งาน) 
+ * ระบบจะดึงข้อความมาใช้งานเมื่อรหัสภาษาที่กำลังเปิดใช้ ตรงกับรหัสที่ขึ้นต้นในระบบ (ตัวอย่างเช่น หากระบบปัจจุบันใช้รหัส "en-US"
+ * ระบบจะดึงข้อความจากคีย์ "en" มาใช้งาน)
  * ข้อควรระวัง: ระบบจะไม่อนุญาตให้ใช้งานชุดข้อมูลรูปแบบ Map ที่ไม่มีการกำหนดค่าสำหรับภาษาเริ่มต้น [Language.default] ไว้ภายใน
  */
 @Serializable(with = LocalizedJsonStringSerializer::class)
@@ -101,12 +101,12 @@ object LocalizedJsonStringSerializer : KSerializer<LocalizedJsonString> {
     override fun deserialize(decoder: Decoder): LocalizedJsonString {
         require(decoder is JsonDecoder)
         val element = decoder.decodeJsonElement()
-        
+
         // ลองทำการอ่านในรูปแบบข้อความเดี่ยว (String) ก่อน
         runCatching { element.jsonPrimitive.content }
             .getOrNull()
             ?.let { return LocalizedJsonString(mapOf(Language.default.code to it)) }
-            
+
         // หากไม่ใช่ข้อความเดี่ยว ให้ทำการอ่านในรูปแบบชุดพจนานุกรม (Map)
         return element.jsonObject.toMap()
             .mapValues { it.value.jsonPrimitive.content }
